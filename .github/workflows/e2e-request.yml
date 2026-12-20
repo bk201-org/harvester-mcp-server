@@ -1,0 +1,21 @@
+# Turns the `e2e-test` PR label into a `workflow_run` event for
+# e2e-rancher-ai.yml. This workflow runs from the PR head, so it is
+# untrusted: it has no permissions, checks out nothing and does nothing.
+# The privileged workflow re-checks everything through the API.
+name: E2E request
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  request:
+    name: Request e2e
+    if: github.event.label.name == 'e2e-test'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Request
+        run: echo "e2e requested; the E2E Rancher AI workflow takes it from here"

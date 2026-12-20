@@ -1,0 +1,139 @@
+# Rancher AI e2e started by hand, for a PR or the default branch. Run it
+# on the default branch. See e2e-rancher-ai-run.yml for the setup.
+name: E2E Rancher AI (dispatch)
+run-name: E2E Rancher AI (dispatch${{ inputs.pr-number && format(', PR {0}', inputs.pr-number) || '' }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr-number:
+        description: Test this PR (requires pr-sha). Empty tests the default branch.
+        required: false
+        type: string
+      pr-sha:
+        description: The reviewed PR head commit (40 hex characters)
+        required: false
+        type: string
+      harvester-version:
+        description: Harvester version of the golden image (empty uses the branch config)
+        required: false
+        type: string
+      node-count:
+        description: Node count, used only when the golden image is created
+        required: false
+        type: string
+        default: "1"
+      release-server:
+        description: Release server base URL
+        required: false
+        type: string
+        default: "https://releases.rancher.com/harvester"
+      release-prefix:
+        description: Release file name prefix
+        required: false
+        type: choice
+        options:
+          - harvester
+          - suse-virtualization
+        default: harvester
+      harvester-dev-ref:
+        description: harvester-dev commit (empty uses the pinned default)
+        required: false
+        type: string
+      rancher-ai-agent-chart-version:
+        description: AI agent chart version (empty uses the branch config)
+        required: false
+        type: string
+      rancher-ai-agent-tag:
+        description: rancher-ai-agent image tag (empty uses the chart default)
+        required: false
+        type: string
+      rancher-ai-mcp-tag:
+        description: rancher-ai-mcp image tag (empty uses the chart default)
+        required: false
+        type: string
+      rancher-version:
+        description: Rancher version (empty uses the branch config)
+        required: false
+        type: string
+      rancher-k3s-version:
+        description: k3s version of the Rancher VM (empty uses the branch config)
+        required: false
+        type: string
+      rancher-channel:
+        description: >-
+          Rancher chart repo: prime (secrets.RANCHER_PRIME_REPO) or
+          community (the public repo)
+        required: false
+        type: choice
+        options:
+          - prime
+          - community
+        default: prime
+      rancher-registry-mirrors:
+        description: >-
+          Registry mirrors for the Rancher VM's k3s,
+          "registry=endpoint,..." (empty uses
+          vars.RANCHER_REGISTRY_MIRRORS; "none" for none)
+        required: false
+        type: string
+      tests-repo:
+        description: Robot tests repo (owner/name)
+        required: false
+        type: string
+        default: harvester/tests
+      tests-ref:
+        description: Robot tests commit (empty uses the pinned default)
+        required: false
+        type: string
+      image:
+        description: Skip the build and use this image (repo@sha256:...)
+        required: false
+        type: string
+
+permissions: {}
+
+jobs:
+  e2e:
+    name: e2e
+    permissions:
+      contents: read
+      pull-requests: write
+      statuses: write
+    uses: $/.github/workflows/e2e-rancher-ai-run.yml
+    with:
+      pr-number: ${{ inputs.pr-number }}
+      pr-sha: ${{ inputs.pr-sha }}
+      harvester-version: ${{ inputs.harvester-version }}
+      node-count: ${{ inputs.node-count }}
+      release-server: ${{ inputs.release-server }}
+      release-prefix: ${{ inputs.release-prefix }}
+      harvester-dev-ref: ${{ inputs.harvester-dev-ref }}
+      rancher-ai-agent-chart-version: ${{ inputs.rancher-ai-agent-chart-version }}
+      rancher-ai-agent-tag: ${{ inputs.rancher-ai-agent-tag }}
+      rancher-ai-mcp-tag: ${{ inputs.rancher-ai-mcp-tag }}
+      rancher-version: ${{ inputs.rancher-version }}
+      rancher-k3s-version: ${{ inputs.rancher-k3s-version }}
+      rancher-channel: ${{ inputs.rancher-channel }}
+      rancher-registry-mirrors: ${{ inputs.rancher-registry-mirrors }}
+      tests-repo: ${{ inputs.tests-repo }}
+      tests-ref: ${{ inputs.tests-ref }}
+      image: ${{ inputs.image }}
+    secrets:
+      AI_AGENT_CHART: ${{ secrets.AI_AGENT_CHART }}
+      AI_AGENT_CHART_USERNAME: ${{ secrets.AI_AGENT_CHART_USERNAME }}
+      AI_AGENT_CHART_PASSWORD: ${{ secrets.AI_AGENT_CHART_PASSWORD }}
+      RANCHER_PRIME_REPO: ${{ secrets.RANCHER_PRIME_REPO }}
+      HARVESTER_MCP_CHART: ${{ secrets.HARVESTER_MCP_CHART }}
+      HARVESTER_MCP_CHART_USERNAME: ${{ secrets.HARVESTER_MCP_CHART_USERNAME }}
+      HARVESTER_MCP_CHART_PASSWORD: ${{ secrets.HARVESTER_MCP_CHART_PASSWORD }}
+      HARVESTER_MCP_PRIME_REGISTRY: ${{ secrets.HARVESTER_MCP_PRIME_REGISTRY }}
+      HARVESTER_MCP_PRIME_REGISTRY_USERNAME: ${{ secrets.HARVESTER_MCP_PRIME_REGISTRY_USERNAME }}
+      HARVESTER_MCP_PRIME_REGISTRY_PASSWORD: ${{ secrets.HARVESTER_MCP_PRIME_REGISTRY_PASSWORD }}
+      HARVESTER_MCP_STAGING_REGISTRY: ${{ secrets.HARVESTER_MCP_STAGING_REGISTRY }}
+      HARVESTER_MCP_STAGING_REGISTRY_USERNAME: ${{ secrets.HARVESTER_MCP_STAGING_REGISTRY_USERNAME }}
+      HARVESTER_MCP_STAGING_REGISTRY_PASSWORD: ${{ secrets.HARVESTER_MCP_STAGING_REGISTRY_PASSWORD }}
+      E2E_PUSH_REGISTRY_USERNAME: ${{ secrets.E2E_PUSH_REGISTRY_USERNAME }}
+      E2E_PUSH_REGISTRY_PASSWORD: ${{ secrets.E2E_PUSH_REGISTRY_PASSWORD }}
+      S3_ACCESS_KEY: ${{ secrets.S3_ACCESS_KEY }}
+      S3_SECRET_KEY: ${{ secrets.S3_SECRET_KEY }}

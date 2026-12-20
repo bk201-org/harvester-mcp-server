@@ -1,0 +1,126 @@
+name: Upload results to S3
+description: >-
+  Upload a directory to s3://BUCKET/PREFIX/RUN_ID-ATTEMPT/ on an
+  S3-compatible store (SeaweedFS, MinIO, AWS S3) and add its location, and
+  browse links if browse-url is set, to the job summary. Fails if the aws
+  CLI is not in the runner PATH.
+
+inputs:
+  source:
+    description: Local directory to upload recursively
+    required: true
+  prefix:
+    description: Top-level S3 prefix, e.g. harvester-mcp-server/e2e-rancher-ai
+    required: true
+  endpoint:
+    description: S3 endpoint URL (vars.S3_ENDPOINT); empty uses the AWS endpoint of the region
+    required: false
+    default: ""
+  bucket:
+    description: S3 bucket (vars.S3_BUCKET)
+    required: true
+  region:
+    description: S3 region (vars.S3_REGION); empty uses us-east-1
+    required: false
+    default: ""
+  access-key:
+    description: S3 access key (secrets.S3_ACCESS_KEY)
+    required: true
+  secret-key:
+    description: S3 secret key (secrets.S3_SECRET_KEY)
+    required: true
+  browse-url:
+    description: >-
+      HTTP base URL that serves the bucket root (vars.S3_BROWSE_URL), e.g.
+      http://FILER:8888/buckets/BUCKET for SeaweedFS; empty skips the
+      browse links
+    required: false
+    default: ""
+  label:
+    description: What is uploaded, for the summary and messages
+    required: false
+    default: Results
+  links:
+    description: >-
+      Extra summary links, one "Label: relative/path" per line. The path may
+      be a glob (e.g. robot/report-*.html); the link goes to the last match
+      in sorted order and is left out when nothing under source matches
+    required: false
+    default: ""
+
+outputs:
+  url:
+    description: S3 URL of the uploaded run directory
+    value: ${{ steps.upload.outputs.url }}
+  http-url:
+    description: Browse URL of the uploaded run directory (empty without browse-url)
+    value: ${{ steps.upload.outputs.http-url }}
+
+runs:
+  using: composite
+  steps:
+    - id: upload
+      shell: bash
+      env:
+        SOURCE: ${{ inputs.source }}
+        PREFIX: ${{ inputs.prefix }}
+        S3_ENDPOINT: ${{ inputs.endpoint }}
+        S3_BUCKET: ${{ inputs.bucket }}
+        S3_REGION: ${{ inputs.region }}
+        BROWSE_URL: ${{ inputs.browse-url }}
+        LABEL: ${{ inputs.label }}
+        LINKS: ${{ inputs.links }}
+        AWS_ACCESS_KEY_ID: ${{ inputs.access-key }}
+        AWS_SECRET_ACCESS_KEY: ${{ inputs.secret-key }}
+        AWS_EC2_METADATA_DISABLED: "true"
+        # Recent AWS CLI checksums are not accepted by every S3 server.
+        AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+        AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+      run: |
+        set -euo pipefail
+        if ! command -v aws >/dev/null; then
+          echo "::error::aws CLI not found in the runner PATH ($PATH); ${LABEL,,} not uploaded to S3."
+          exit 1
+        fi
+        [[ -d "$SOURCE" ]] || { echo "::error::$SOURCE is not a directory"; exit 1; }
+        [[ -n "$S3_BUCKET" ]] || { echo "::error::bucket is empty"; exit 1; }
+        [[ -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]] ||
+          { echo "::error::access-key and secret-key are required"; exit 1; }
+        [[ "$PREFIX" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ &&
+          "/$PREFIX/" != */./* && "/$PREFIX/" != */../* ]] ||
+          { echo "::error::invalid prefix: $PREFIX"; exit 1; }
+
+        # Use a throwaway config: on a reused self-hosted runner, don't read
+        # or change the runner user's ~/.aws. Path-style addressing works on
+        # SeaweedFS, MinIO and AWS S3.
+        cfg=$(mktemp "${RUNNER_TEMP:-/tmp}/aws-config.XXXXXX")
+        trap 'rm -f "$cfg"' EXIT
+        printf '[default]\ns3 =\n    addressing_style = path\n' > "$cfg"
+        export AWS_CONFIG_FILE="$cfg" AWS_SHARED_CREDENTIALS_FILE=/dev/null
+        export AWS_DEFAULT_REGION="${S3_REGION:-us-east-1}"
+        unset AWS_PROFILE AWS_SESSION_TOKEN
+        args=()
+        [[ -z "$S3_ENDPOINT" ]] || args+=(--endpoint-url "$S3_ENDPOINT")
+
+        run_path="$PREFIX/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+        dest="s3://$S3_BUCKET/$run_path"
+        aws "${args[@]}" s3 cp --recursive --only-show-errors "$SOURCE" "$dest"
+        echo "url=$dest" >> "$GITHUB_OUTPUT"
+        echo "$LABEL uploaded to $dest" | tee -a "$GITHUB_STEP_SUMMARY"
+        if [[ -n "$BROWSE_URL" ]]; then
+          http_dir="${BROWSE_URL%/}/$run_path"
+          echo "http-url=$http_dir" >> "$GITHUB_OUTPUT"
+          {
+            echo
+            echo "- Browse: $http_dir/"
+            while IFS= read -r link; do
+              [[ -n "$link" ]] || continue
+              pattern="${link#*: }"
+              [[ "$pattern" != *..* && "$pattern" != /* ]] || continue
+              mapfile -t matches < <(cd "$SOURCE" && compgen -G "$pattern" | LC_ALL=C sort)
+              if (( ${#matches[@]} )); then
+                echo "- ${link%%: *}: $http_dir/${matches[-1]}"
+              fi
+            done <<< "$LINKS"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+        fi

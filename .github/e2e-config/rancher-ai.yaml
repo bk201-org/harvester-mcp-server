@@ -1,0 +1,18 @@
+# Config for the E2E Rancher AI workflow (workflows/e2e-rancher-ai-run.yml).
+# The workflow reads this file as data, never from a PR head: from a PR's
+# base branch, from a release tag, or from the branch of a <branch>-head
+# image. A change here applies to PRs after it merges, and to releases
+# tagged after that. A workflow_dispatch input wins over a value here.
+#
+# All four keys are required (the workflow has no defaults for them).
+# Keep the values quoted.
+
+# AI agent chart version.
+rancher-ai-agent-chart-version: "110.0.2+up1.1.2"
+
+# Harvester version of the golden image.
+harvester-version: "v1.9.1"
+
+# Rancher version, and the k3s version of the Rancher VM (vX.Y.Z+k3sN).
+rancher-version: "v2.15.5"
+rancher-k3s-version: "v1.36.7+k3s1"

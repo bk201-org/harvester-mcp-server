@@ -1,0 +1,106 @@
+name: Install a Helm chart
+description: >-
+  helm install a chart whose address may be a secret: "oci://...",
+  "<Helm repo URL> <chart name>", or a local chart directory. helm's
+  output goes to a log file, never the job log, with the chart address,
+  its host and the credentials redacted, since the log may be uploaded.
+
+inputs:
+  release:
+    description: Helm release name
+    required: true
+  chart:
+    description: >-
+      "oci://...", "<Helm repo URL> <chart name>", or an absolute path to
+      a chart directory
+    required: true
+  version:
+    description: Chart version; empty for a local chart
+    required: false
+    default: ""
+  username:
+    description: Registry or repo username; empty for anonymous access
+    required: false
+    default: ""
+  password:
+    description: Registry or repo password
+    required: false
+    default: ""
+  namespace:
+    description: Namespace of the release (created if missing)
+    required: true
+  values:
+    description: Path of the values file
+    required: true
+  kubeconfig:
+    description: Path of the kubeconfig
+    required: true
+  log:
+    description: Path of the helm log file
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install the chart
+      shell: bash
+      env:
+        RELEASE: ${{ inputs.release }}
+        CHART: ${{ inputs.chart }}
+        VERSION: ${{ inputs.version }}
+        CHART_USERNAME: ${{ inputs.username }}
+        CHART_PASSWORD: ${{ inputs.password }}
+        NAMESPACE: ${{ inputs.namespace }}
+        VALUES: ${{ inputs.values }}
+        KUBECONFIG: ${{ inputs.kubeconfig }}
+        LOG: ${{ inputs.log }}
+      run: |
+        set -euo pipefail
+        name=$(basename "$LOG")
+        [[ -n "$CHART" ]] || { echo "::error::No chart given for $RELEASE"; exit 1; }
+        [[ "$RELEASE" =~ ^[a-z0-9][a-z0-9-]{0,52}$ ]] || { echo "::error::Invalid release name"; exit 1; }
+        [[ -z "$VERSION" || "$VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]] ||
+          { echo "::error::Invalid chart version for $RELEASE"; exit 1; }
+
+        # Registry logins stay in this job's temp dir.
+        export HELM_REGISTRY_CONFIG="$RUNNER_TEMP/helm-registry.json"
+        args=() ref="" repo_url=""
+        if [[ "$CHART" == oci://* ]]; then
+          chart="$CHART"
+          ref="${CHART#oci://}"
+          if [[ -n "$CHART_USERNAME" ]]; then
+            printf '%s' "$CHART_PASSWORD" | helm registry login "${ref%%/*}" \
+              --username "$CHART_USERNAME" --password-stdin > /dev/null 2>&1 ||
+              { echo "::error::Chart registry login failed for $RELEASE"; exit 1; }
+          fi
+        elif [[ "$CHART" == /* && "$CHART" != *" "* ]]; then
+          [[ -f "$CHART/Chart.yaml" ]] || { echo "::error::No chart at the local path for $RELEASE"; exit 1; }
+          chart="$CHART"
+        else
+          read -r repo_url chart <<<"$CHART"
+          [[ -n "$chart" ]] || { echo "::error::The chart for $RELEASE must be \"<repo URL> <chart name>\""; exit 1; }
+          ref="${repo_url#*://}"
+          args+=(--repo "$repo_url")
+          if [[ -n "$CHART_USERNAME" ]]; then
+            args+=(--username "$CHART_USERNAME" --password "$CHART_PASSWORD")
+          fi
+        fi
+        [[ -z "$VERSION" ]] || args+=(--version "$VERSION")
+
+        rc=0
+        helm install "$RELEASE" "$chart" "${args[@]}" \
+          --namespace "$NAMESPACE" --create-namespace \
+          -f "$VALUES" --wait --timeout 10m > "$LOG" 2>&1 || rc=$?
+        if [[ -n "$ref" ]]; then
+          content=$(<"$LOG")
+          # Longest first, so a shorter match doesn't split a longer one.
+          for s in "$CHART" "$repo_url" "$ref" "${ref%%/*}" "$CHART_USERNAME" "$CHART_PASSWORD"; do
+            [[ -z "$s" ]] || content="${content//"$s"/[redacted]}"
+          done
+          printf '%s\n' "$content" > "$LOG"
+        fi
+        if (( rc != 0 )); then
+          echo "::error::Installing $RELEASE failed; see $name in the results"
+          exit 1
+        fi
+        echo "Installed $RELEASE${VERSION:+ $VERSION}; helm output in $name"
