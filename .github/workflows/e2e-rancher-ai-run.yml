@@ -265,8 +265,10 @@ env:
   # Pinned defaults, used when an input is empty. The versions under
   # test (Harvester, Rancher, k3s, AI agent chart) have none: they come
   # from the config file or the inputs.
-  # TODO: bump to a harvester-dev commit that has the golden release task.
-  DEFAULT_HARVESTER_DEV_REF: 66981a463e6f34521c60e235b16b45d5a29509c6
+  # TODO: harvester-dev is pinned to the unmerged rancher-ca-certs
+  # branch (.rancher.ca_certs), stacked on golden-release-up (task
+  # golden-release-up); bump once both land upstream.
+  DEFAULT_HARVESTER_DEV_REF: 727271542c06522d3a747c2d739e362c1b0a1ca9
   DEFAULT_TESTS_REPO: harvester/tests
   DEFAULT_TESTS_REF: e5aae54789d56490cafc2eea071021668b2d8b79
   DEFAULT_NODE_COUNT: "1"
