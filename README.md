@@ -9,6 +9,8 @@ The MCP server allows the [Rancher AI agent](https://github.com/rancher-sandbox/
 
 This Model Context Protocol (MCP) server provides a secure bridge between the Rancher AI agent and Harvester clusters, enabling AI-powered cluster management through a standardized tool interface. The server runs as a Kubernetes deployment within the Rancher environment and exposes tools for resource inspection, modification, and cluster operations.
 
+## PR Testing
+
 ## Architecture
 
 ### Package Structure
